@@ -1,4 +1,4 @@
-import { Worker } from "../types/worker";
+import type { Worker } from "../types/worker";
 
 export const MOCK_WORKERS: Worker[] = [
   {
@@ -159,82 +159,72 @@ export const MOCK_WORKERS: Worker[] = [
   },
 ];
 
+// An illustrative distance/rating must never turn an unrelated demo profile
+// into a relevant trade recommendation. Rank only after finding evidence.
+function normalize(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const CATEGORY_ALIASES = new Map<string, string>([
+  ["electrician", "electrical"], ["electrical", "electrical"], ["electrical work", "electrical"],
+  ["plumber", "plumbing"], ["plumbing", "plumbing"], ["plumbing work", "plumbing"],
+  ["painter", "painting"], ["painting", "painting"], ["painting work", "painting"],
+  ["carpenter", "carpentry"], ["carpentry", "carpentry"],
+  ["farm worker", "farming"], ["farm", "farming"], ["farming", "farming"],
+  ["land cleaning", "land cleaning"], ["land clearing", "land cleaning"],
+  ["loading unloading", "loading unloading"], ["loading", "loading unloading"], ["unloading", "loading unloading"],
+]);
+
+function canonicalCategory(value: string): string {
+  const key = normalize(value);
+  return CATEGORY_ALIASES.get(key) ?? key;
+}
+
+const GENERIC_SKILLS = new Set([
+  "basic physical fitness", "physical fitness", "physical stamina", "outdoor work",
+  "safety compliance", "teamwork", "general labor", "general work", "repair", "work", "worker", "helper", "basic",
+]);
+
+function includesPhrase(text: string, phrase: string): boolean {
+  return !!text && !!phrase && (' ' + text + ' ').includes(' ' + phrase + ' ');
+}
+
+function assessMatch(worker: Worker, category: string, skills: string[], location: string) {
+  const requestedCategory = canonicalCategory(category);
+  const categoryMatch = !!requestedCategory && requestedCategory === canonicalCategory(worker.category);
+  const requestedSkills = [...new Set(skills.map(normalize))].filter((s) => s && !GENERIC_SKILLS.has(s));
+  const workerSkills = worker.skills.map(normalize).filter((s) => s && !GENERIC_SKILLS.has(s));
+  const matchingSkills = requestedSkills.filter((skill) =>
+    workerSkills.some((candidate) => includesPhrase(candidate, skill) || includesPhrase(skill, candidate))
+  );
+  const requestedArea = normalize(location);
+  const sameArea = !!requestedArea && requestedArea === normalize(worker.location);
+  return { categoryMatch, matchingSkills, sameArea };
+}
+
 export function findMatchingWorkers(
   category: string,
   skills: string[],
   location: string,
 ): Worker[] {
-  const categoryKeywords = category.toLowerCase().split(/[\s/&,]+/);
-  const skillLower = skills.map((s) => s.toLowerCase());
-
-  const scored = MOCK_WORKERS.map((worker) => {
-    let score = 0;
-
-    // Category match (highest weight)
-    const workerCatLower = worker.category.toLowerCase();
-    for (const kw of categoryKeywords) {
-      if (workerCatLower.includes(kw)) {
-        score += 10;
-      }
-    }
-    for (const sk of skillLower) {
-      if (workerCatLower.includes(sk)) {
-        score += 5;
-      }
-    }
-
-    // Skill overlap
-    const workerSkillsLower = worker.skills.map((s) => s.toLowerCase());
-    for (const ws of workerSkillsLower) {
-      for (const sk of skillLower) {
-        if (ws.includes(sk) || sk.includes(ws)) {
-          score += 3;
-        }
-      }
-    }
-
-    // Location relevance - closer is better
-    const locationLower = location.toLowerCase();
-    const workerLocLower = worker.location.toLowerCase();
-    if (workerLocLower.includes(locationLower) || locationLower.includes(workerLocLower)) {
-      score += 5;
-    }
-    if (worker.distanceKm < 5) score += 3;
-    else if (worker.distanceKm < 10) score += 2;
-    else if (worker.distanceKm < 20) score += 1;
-
-    // Verification bonus
-    if (worker.verificationStatus === "Demo Verified") score += 2;
-
-    return { worker, score };
-  });
-
-  const sorted = scored.sort((a, b) => b.score - a.score);
-  return sorted.slice(0, 3).map((s) => s.worker);
+  return MOCK_WORKERS.flatMap((worker) => {
+    const match = assessMatch(worker, category, skills, location);
+    if (!match.categoryMatch && match.matchingSkills.length === 0) return [];
+    const score = (match.categoryMatch ? 10 : 0) + match.matchingSkills.length * 3 +
+      (match.sameArea ? 5 : 0) + (worker.verificationStatus === "Demo Verified" ? 2 : 0);
+    return [{ worker, score }];
+  }).sort((a, b) => b.score - a.score || a.worker.id.localeCompare(b.worker.id))
+    .slice(0, 3).map(({ worker }) => worker);
 }
 
 export function generateMatchReason(worker: Worker, category: string, skills: string[], location: string): string {
+  const match = assessMatch(worker, category, skills, location);
   const parts: string[] = [];
-
-  const catMatch = worker.category.toLowerCase().includes(category.toLowerCase());
-  if (catMatch) {
-    parts.push(`Category match: ${worker.category}`);
+  if (match.categoryMatch) parts.push("Category match: " + worker.category);
+  if (match.matchingSkills.length > 0) {
+    const n = match.matchingSkills.length;
+    parts.push(n + " skill" + (n === 1 ? "" : "s") + " match");
   }
-
-  const matchingSkills = skills.filter((s) =>
-    worker.skills.some((ws) => ws.toLowerCase().includes(s.toLowerCase()))
-  );
-  if (matchingSkills.length > 0) {
-    parts.push(`${matchingSkills.length} skill${matchingSkills.length > 1 ? "s" : ""} match`);
-  }
-
-  const locationLower = location.toLowerCase();
-  const workerLocLower = worker.location.toLowerCase();
-  if (workerLocLower.includes(locationLower) || locationLower.includes(workerLocLower)) {
-    parts.push(`Same area (${worker.distanceKm} km away)`);
-  } else {
-    parts.push(`${worker.distanceKm} km from your area`);
-  }
-
+  parts.push(match.sameArea ? "Same area: " + worker.location : "Demo location: " + worker.location);
   return parts.join(" · ");
 }
