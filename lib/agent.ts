@@ -1,4 +1,4 @@
-import { FindWorkerResult, JoinWorkerResult } from "../types/agent";
+import type { FindWorkerResult, JoinWorkerResult } from "../types/agent";
 import { findMatchingWorkers, generateMatchReason } from "./workers";
 
 // ──────────────── Mock fallback: Find Worker ────────────────
@@ -350,18 +350,26 @@ Return ONLY valid JSON. No markdown. No other text.`;
       ? (parsed.urgency as "Low" | "Medium" | "High")
       : "Medium";
 
-    // Match workers regardless
-    const matched = findMatchingWorkers(parsed.category || fallback.category, parsed.skillsRequired || fallback.skillsRequired, parsed.location || fallback.location);
+    const category = typeof parsed.category === "string" && parsed.category.trim() ? parsed.category.trim() : fallback.category;
+    const skillsRequired = Array.isArray(parsed.skillsRequired)
+      ? parsed.skillsRequired.filter((skill): skill is string => typeof skill === "string" && !!skill.trim())
+      : [];
+    const location = typeof parsed.location === "string" ? parsed.location.trim() : fallback.location;
+    const matched = findMatchingWorkers(category, skillsRequired, location);
     const matchedWorkers = matched.map((w) => ({
       ...w,
-      matchReason: generateMatchReason(w, parsed.category || fallback.category, parsed.skillsRequired || fallback.skillsRequired, parsed.location || fallback.location),
+      matchReason: generateMatchReason(w, category, skillsRequired, location),
     }));
 
     return {
       ...fallback,
       ...parsed,
+      category,
+      skillsRequired,
+      location,
       urgency,
-      matchedWorkers: matchedWorkers.length > 0 ? matchedWorkers : fallback.matchedWorkers,
+      explanationOfReasoning: `${category} job classified. Urgency: ${urgency}. ${matchedWorkers.length} matching workers found in the demo dataset.`,
+      matchedWorkers,
     };
   }
 

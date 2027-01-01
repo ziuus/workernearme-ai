@@ -42,7 +42,7 @@ function WorkerCard({ worker }: { worker: WorkerMatch }) {
         </span>
       </div>
       <div className="text-sm text-gray-600 space-y-1 mb-2">
-        <p>{worker.location} &middot; {worker.distanceKm} km</p>
+        <p>{worker.location} &middot; {worker.distanceKm} km (demo)</p>
         <p>{worker.availability} &middot; {worker.expectedRate}</p>
         <p className="text-amber-500">{'★'.repeat(Math.round(worker.rating))} {worker.rating}</p>
       </div>
@@ -103,16 +103,18 @@ export default function FindWorkerResultView({ result }: FindWorkerResultProps) 
       </Card>
 
       {/* 2. Recommended Nearby Workers */}
-      {result.matchedWorkers.length > 0 && (
-        <Card title="Recommended Nearby Workers">
-          <p className="text-xs text-gray-400 mb-4">Demo worker matches for hackathon preview</p>
+      <Card title="Demo Worker Matches">
+        <p className="text-xs text-gray-400 mb-4">Profiles and distances are illustrative, not live worker availability or location tracking.</p>
+        {result.matchedWorkers.length > 0 ? (
           <div className="space-y-3">
             {result.matchedWorkers.map((w) => (
               <WorkerCard key={w.id} worker={w} />
             ))}
           </div>
-        </Card>
-      )}
+        ) : (
+          <p className="text-sm text-gray-600">No matching demo profiles. Try a more specific trade or skill.</p>
+        )}
+      </Card>
 
       {/* 3. Questions to Ask */}
       {result.followUpQuestions.length > 0 && (
